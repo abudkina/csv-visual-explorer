@@ -42,6 +42,9 @@ npm run build
 npm run preview
 ```
 
+Демо на GitHub Pages: https://abudkina.github.io/csv-visual-explorer/  
+(сборка с `BASE_PATH=/csv-visual-explorer/` через Actions при пуше в `main`).
+
 ## Тесты
 
 ```bash

@@ -58,7 +58,7 @@ export class App {
       <div class="app-shell">
         <header class="topbar">
           <div class="brand">
-            <img src="/favicon.svg" width="40" height="40" alt="Логотип CSV Visual Explorer" />
+            <img src="${import.meta.env.BASE_URL}favicon.svg" width="40" height="40" alt="Логотип CSV Visual Explorer" />
             <div>
               <h1>CSV Visual Explorer</h1>
               <p>Бизнес-аналитика без кода — графики и корреляции из CSV</p>
@@ -236,7 +236,7 @@ export class App {
     this.clearAlerts();
     this.setLoading(true);
     try {
-      const res = await fetch('/sample-data.csv');
+      const res = await fetch(`${import.meta.env.BASE_URL}sample-data.csv`);
       if (!res.ok) throw new Error('Не удалось загрузить демо-файл.');
       const text = await res.text();
       await this.parseText(text, 'sample-data.csv', new Blob([text]).size);
