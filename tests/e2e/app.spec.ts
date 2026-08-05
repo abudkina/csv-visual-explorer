@@ -78,4 +78,33 @@ test.describe('CSV Visual Explorer', () => {
       timeout: 15_000,
     });
   });
+
+  test('модалка сводки по колонке и история импортов', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'История импортов' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Демо-данные' }).click();
+    await expect(page.getByRole('heading', { name: 'Набор данных' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await expect(page.getByRole('list', { name: 'Список импортов' })).toBeVisible();
+    await expect(page.getByText('sample-data.csv').first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Подробная сводка' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Сводка по колонке' })).toBeVisible();
+    await expect(dialog.getByText('1-й квартиль')).toBeVisible();
+    await expect(dialog.getByText('Заполнено')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Частые значения' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Закрыть сводку' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Сводка' }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
 });

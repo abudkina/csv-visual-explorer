@@ -1,6 +1,21 @@
 /** Главное приложение CSV Visual Explorer */
 
+import {
+  buildColumnSummary,
+  fillRate,
+  formatPercent,
+  type ExtendedColumnSummary,
+} from './lib/column-summary';
 import { getNumericColumnNames } from './lib/column-types';
+import {
+  addImportHistoryEntry,
+  clearImportHistory,
+  formatImportDate,
+  loadImportHistory,
+  removeImportHistoryEntry,
+  type ImportHistoryEntry,
+  type ImportSource,
+} from './lib/import-history';
 import { formatBytes, getActivePlan, isProPlan, setActivePlan } from './lib/limits';
 import { logger } from './lib/logger';
 import { buildXYSeries, formatStat } from './lib/statistics';
@@ -23,11 +38,16 @@ export class App {
   private correlations: CorrelationCell[] = [];
   private scatter: ScatterCanvas | null = null;
   private chartKind: ChartKind = 'столбцы';
+  private lastSource: ImportSource = 'файл';
+  private history: ImportHistoryEntry[] = [];
+  private modalPreviousFocus: HTMLElement | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
+    this.history = loadImportHistory();
     this.renderShell();
     this.bindGlobal();
+    this.renderHistoryPanel();
     void this.tryRestore();
   }
 
@@ -78,6 +98,7 @@ export class App {
           <section id="панель-статистики" class="panel hidden" aria-label="Статистика"></section>
           <section id="панель-корреляции" class="panel hidden" aria-label="Матрица корреляции"></section>
           <section id="панель-графика" class="panel hidden" aria-label="Конструктор графиков"></section>
+          <section id="панель-истории" class="panel" aria-label="История импортов"></section>
           <section id="панель-тарифов" class="panel" aria-label="Тарифы">
             <h2>Тарифы (демо)</h2>
             <div class="paywall">
@@ -104,6 +125,8 @@ export class App {
             </div>
           </section>
         </main>
+
+        <div id="модалка-сводки" class="modal-backdrop hidden" role="presentation"></div>
 
         <footer class="footer">
           <p>Данные не покидают ваш браузер · локальное хранилище · © CSV Visual Explorer</p>
@@ -132,10 +155,20 @@ export class App {
       if (file) void this.handleFile(file);
     });
 
-    this.$('кнопка-пример').addEventListener('click', () => void this.loadSample());
-    this.$('кнопка-url').addEventListener('click', () => void this.loadFromUrl());
+    this.$('кнопка-пример').addEventListener('click', () => {
+      this.lastSource = 'демо';
+      void this.loadSample();
+    });
+    this.$('кнопка-url').addEventListener('click', () => {
+      this.lastSource = 'ссылка';
+      void this.loadFromUrl();
+    });
     this.$('кнопка-бесплатный').addEventListener('click', () => this.switchPlan('free'));
     this.$('кнопка-про').addEventListener('click', () => this.switchPlan('pro'));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeColumnModal();
+    });
   }
 
   private onDrag(e: DragEvent, over: boolean): void {
@@ -192,7 +225,10 @@ export class App {
     const saved = await loadDataset();
     if (saved) {
       this.dataset = saved;
-      await this.afterParse(`Восстановлен набор «${saved.fileName}» из локального хранилища.`);
+      this.lastSource = 'восстановление';
+      await this.afterParse(`Восстановлен набор «${saved.fileName}» из локального хранилища.`, {
+        recordHistory: false,
+      });
     }
   }
 
@@ -259,6 +295,7 @@ export class App {
       return;
     }
 
+    this.lastSource = 'файл';
     this.setLoading(true);
     try {
       const text = await file.text();
@@ -281,8 +318,12 @@ export class App {
     }
   }
 
-  private async afterParse(info?: string): Promise<void> {
+  private async afterParse(
+    info?: string,
+    opts: { recordHistory?: boolean } = {},
+  ): Promise<void> {
     if (!this.dataset) return;
+    const recordHistory = opts.recordHistory !== false;
     this.setLoading(true);
     try {
       this.stats = await statsInWorker(
@@ -295,6 +336,18 @@ export class App {
         numeric.length >= 2
           ? await correlationInWorker(this.dataset.headers, this.dataset.rows, numeric)
           : [];
+
+      if (recordHistory) {
+        this.history = addImportHistoryEntry({
+          fileName: this.dataset.fileName,
+          fileSize: this.dataset.fileSize,
+          rowCount: this.dataset.rowCount,
+          columnCount: this.dataset.columns.length,
+          source: this.lastSource,
+        });
+        this.renderHistoryPanel();
+      }
+
       this.renderDataPanel();
       this.renderStatsPanel();
       this.renderCorrelationPanel();
@@ -334,6 +387,7 @@ export class App {
               <th scope="col">Тип</th>
               <th scope="col">Уникальных</th>
               <th scope="col">Пустых</th>
+              <th scope="col">Действие</th>
             </tr>
           </thead>
           <tbody>
@@ -345,6 +399,11 @@ export class App {
                 <td><span class="type-pill">${c.type}</span></td>
                 <td>${c.uniqueCount}</td>
                 <td>${c.nullCount}</td>
+                <td>
+                  <button type="button" class="btn-linkish" data-summary="${escapeAttr(c.name)}">
+                    Сводка
+                  </button>
+                </td>
               </tr>`,
               )
               .join('')}
@@ -353,6 +412,12 @@ export class App {
       </div>
     `;
     this.$('кнопка-сброс').addEventListener('click', () => void this.reset());
+    panel.querySelectorAll<HTMLButtonElement>('[data-summary]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.getAttribute('data-summary');
+        if (name) this.openColumnModal(name);
+      });
+    });
   }
 
   private renderStatsPanel(): void {
@@ -378,11 +443,186 @@ export class App {
               <dt>Ст. откл.</dt><dd>${formatStat(s.stdDev)}</dd>
               <dt>Сумма</dt><dd>${formatStat(s.sum)}</dd>
             </dl>
+            <div class="stat-card-actions">
+              <button type="button" class="btn-linkish" data-summary="${escapeAttr(s.column)}">
+                Подробная сводка
+              </button>
+            </div>
           </article>`,
           )
           .join('')}
       </div>
     `;
+    panel.querySelectorAll<HTMLButtonElement>('[data-summary]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.getAttribute('data-summary');
+        if (name) this.openColumnModal(name);
+      });
+    });
+  }
+
+  private renderHistoryPanel(): void {
+    const panel = this.$('панель-истории');
+    panel.classList.remove('hidden');
+    if (!this.history.length) {
+      panel.innerHTML = `
+        <div class="panel-head">
+          <h2>История импортов</h2>
+        </div>
+        <p class="hint" style="margin:0;color:var(--text-muted)">Пока пусто. Загрузите CSV — запись появится здесь.</p>
+      `;
+      return;
+    }
+
+    panel.innerHTML = `
+      <div class="panel-head">
+        <h2>История импортов</h2>
+        <button type="button" class="btn btn-ghost" id="кнопка-очистить-историю">Очистить историю</button>
+      </div>
+      <ul class="history-list" aria-label="Список импортов">
+        ${this.history
+          .map(
+            (e) => `
+          <li class="history-item">
+            <div>
+              <strong>${escape(e.fileName)}</strong>
+              <div class="history-meta">
+                ${formatImportDate(e.importedAt)} · ${escape(e.source)} ·
+                ${formatBytes(e.fileSize)} ·
+                ${e.rowCount.toLocaleString('ru-RU')} строк ·
+                ${e.columnCount} кол.
+              </div>
+            </div>
+            <div class="history-actions">
+              <button type="button" class="btn btn-ghost" data-history-id="${escapeAttr(e.id)}">
+                Удалить
+              </button>
+            </div>
+          </li>`,
+          )
+          .join('')}
+      </ul>
+    `;
+
+    this.$('кнопка-очистить-историю').addEventListener('click', () => {
+      clearImportHistory();
+      this.history = [];
+      this.renderHistoryPanel();
+      this.showInfo('История импортов очищена.');
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>('[data-history-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-history-id');
+        if (!id) return;
+        this.history = removeImportHistoryEntry(id);
+        this.renderHistoryPanel();
+      });
+    });
+  }
+
+  private openColumnModal(columnName: string): void {
+    if (!this.dataset) {
+      this.showError('Сначала загрузите набор данных.');
+      return;
+    }
+    const summary = buildColumnSummary(this.dataset, columnName);
+    if (!summary) {
+      this.showError(`Колонка «${columnName}» не найдена.`);
+      return;
+    }
+
+    this.modalPreviousFocus = document.activeElement as HTMLElement | null;
+    const host = this.$('модалка-сводки');
+    host.classList.remove('hidden');
+    host.innerHTML = this.renderColumnModalHtml(summary);
+    document.body.classList.add('modal-open');
+
+    const closeBtn = host.querySelector<HTMLButtonElement>('#кнопка-закрыть-сводку');
+    closeBtn?.focus();
+    closeBtn?.addEventListener('click', () => this.closeColumnModal());
+    host.addEventListener('click', (e) => {
+      if (e.target === host) this.closeColumnModal();
+    });
+  }
+
+  private renderColumnModalHtml(s: ExtendedColumnSummary): string {
+    const numericBlock = s.numeric
+      ? `
+        <h3 class="sr-only">Числовые метрики</h3>
+        <dl class="summary-grid">
+          <dt>Среднее</dt><dd>${formatStat(s.numeric.mean)}</dd>
+          <dt>Медиана</dt><dd>${formatStat(s.numeric.median)}</dd>
+          <dt>Мода</dt><dd>${s.numeric.mode == null ? '—' : formatStat(s.numeric.mode)}</dd>
+          <dt>Мин</dt><dd>${formatStat(s.numeric.min)}</dd>
+          <dt>Макс</dt><dd>${formatStat(s.numeric.max)}</dd>
+          <dt>Размах</dt><dd>${formatStat(s.numeric.range)}</dd>
+          <dt>1-й квартиль</dt><dd>${formatStat(s.numeric.q1)}</dd>
+          <dt>3-й квартиль</dt><dd>${formatStat(s.numeric.q3)}</dd>
+          <dt>Межквартильный размах</dt><dd>${formatStat(s.numeric.iqr)}</dd>
+          <dt>Ст. отклонение</dt><dd>${formatStat(s.numeric.stdDev)}</dd>
+          <dt>Дисперсия</dt><dd>${formatStat(s.numeric.variance)}</dd>
+          <dt>Сумма</dt><dd>${formatStat(s.numeric.sum)}</dd>
+        </dl>`
+      : '';
+
+    const dateBlock = s.dateRange
+      ? `
+        <dl class="summary-grid">
+          <dt>Ранняя дата</dt><dd>${escape(s.dateRange.min)}</dd>
+          <dt>Поздняя дата</dt><dd>${escape(s.dateRange.max)}</dd>
+        </dl>`
+      : '';
+
+    const topBlock =
+      s.topValues.length > 0
+        ? `
+        <h3 style="margin:0 0 0.5rem;font-size:1rem;">Частые значения</h3>
+        <ul class="top-values">
+          ${s.topValues
+            .map(
+              (v) => `
+            <li>
+              <span>${escape(v.value)}</span>
+              <span>${v.count}</span>
+              <span>${formatPercent(v.share)}</span>
+              <div class="bar" aria-hidden="true"><span style="width:${Math.round(v.share * 100)}%"></span></div>
+            </li>`,
+            )
+            .join('')}
+        </ul>`
+        : '<p class="hint" style="color:var(--text-muted)">Нет значений для частотного списка.</p>';
+
+    return `
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="заголовок-сводки">
+        <div class="modal-header">
+          <div>
+            <h2 id="заголовок-сводки">Сводка по колонке</h2>
+            <p class="modal-sub">${escape(s.name)} · ${s.type} · заполненность ${formatPercent(fillRate(s))}</p>
+          </div>
+          <button type="button" class="btn btn-ghost" id="кнопка-закрыть-сводку" aria-label="Закрыть сводку">Закрыть</button>
+        </div>
+        <dl class="summary-grid">
+          <dt>Всего строк</dt><dd>${s.totalRows.toLocaleString('ru-RU')}</dd>
+          <dt>Заполнено</dt><dd>${s.filledCount.toLocaleString('ru-RU')}</dd>
+          <dt>Пустых</dt><dd>${s.nullCount.toLocaleString('ru-RU')}</dd>
+          <dt>Уникальных</dt><dd>${s.uniqueCount.toLocaleString('ru-RU')}</dd>
+        </dl>
+        ${numericBlock}
+        ${dateBlock}
+        ${topBlock}
+      </div>
+    `;
+  }
+
+  private closeColumnModal(): void {
+    const host = document.getElementById('модалка-сводки');
+    if (!host || host.classList.contains('hidden')) return;
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    this.modalPreviousFocus?.focus?.();
+    this.modalPreviousFocus = null;
   }
 
   private renderCorrelationPanel(): void {
@@ -508,6 +748,7 @@ export class App {
     this.dataset = null;
     this.stats = [];
     this.correlations = [];
+    this.closeColumnModal();
     destroyChart();
     if (this.scatter) {
       this.scatter.destroy();
