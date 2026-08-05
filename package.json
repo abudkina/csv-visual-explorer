@@ -1,0 +1,29 @@
+{
+  "name": "csv-visual-explorer",
+  "version": "1.0.0",
+  "description": "No-Code BI: визуальный анализ CSV в браузере",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:all": "vitest run && playwright test",
+    "screenshots": "playwright test --config=playwright.screenshots.config.ts",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "chart.js": "^4.4.8",
+    "papaparse": "^5.5.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.0",
+    "@types/papaparse": "^5.3.15",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
+  }
+}
