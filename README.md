@@ -43,7 +43,7 @@ npm run preview
 ```
 
 Демо на GitHub Pages: https://abudkina.github.io/csv-visual-explorer/  
-(сборка с `BASE_PATH=/csv-visual-explorer/` через Actions при пуше в `main`).
+Сборка для Pages: `BASE_PATH=/csv-visual-explorer/ OUT_DIR=docs npm run build` (каталог `docs/`).
 
 ## Тесты
 
