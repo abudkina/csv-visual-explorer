@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label=">3>B8? CSV Visual Explorer">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Логотип CSV Visual Explorer">
   <rect width="64" height="64" rx="14" fill="#0f766e"/>
   <path d="M14 42 V22 h8 c6 0 10 3 10 8.5S28 39 22 39h-4v3H14zm8-11c2.4 0 4-1.2 4-3.5S24.4 24 22 24h-4v7h4zM36 42l8-20h5l8 20h-5l-1.5-4h-8L41 42h-5zm9.2-8h5.6L48 27.5 45.2 34z" fill="#ecfdf5"/>
 </svg>
