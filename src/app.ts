@@ -24,6 +24,7 @@ import type { ChartKind, ColumnStats, CorrelationCell, ParsedDataset } from './l
 import { validateFile, validateUrl } from './lib/validation';
 import { destroyChart, renderChart } from './ui/charts';
 import { renderHeatmap } from './ui/heatmap';
+import { BRAND_LOGO_SVG } from './ui/logo';
 import { ScatterCanvas } from './ui/scatter';
 import {
   correlationInWorker,
@@ -58,7 +59,7 @@ export class App {
       <div class="app-shell">
         <header class="topbar">
           <div class="brand">
-            <img src="${import.meta.env.BASE_URL}favicon.svg" width="40" height="40" alt="Логотип CSV Visual Explorer" />
+            ${BRAND_LOGO_SVG}
             <div>
               <h1>CSV Visual Explorer</h1>
               <p>Бизнес-аналитика без кода — графики и корреляции из CSV</p>
